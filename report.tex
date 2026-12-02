@@ -1,0 +1,242 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue}\bfseries,
+  commentstyle=\color{ForestGreen}\itshape,
+  stringstyle=\color{BrickRed},
+  numberstyle=\tiny\color{gray},
+  numbers=left,
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\graphicspath{{figures/}}
+
+\newcommand{\bhat}{\widehat b}
+\newcommand{\qhat}{\widehat q}
+\newcommand{\shat}{\widehat s}
+
+\title{Computer Lab: Prices, Returns and Filtering}
+\author{Anastasiia Karpishenko and Elina Rosato}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Introduction}
+In this lab we work with 1{,}498 daily EUR/USD exchange rates from 2 January 2019
+to 31 December 2024. We look at the returns of the data, compare them with a
+Gaussian random walk, and then use a Kalman filter to recover a noisy log price.
+
+\section{Log prices and returns}
+Let $S_n$ be the EUR/USD rate, $x_n=\log S_n$ and $r_n = x_n - x_{n-1}$
+for $n=1,\dots,N$ with $N=1497$.
+
+\subsection{Price, log price and log returns}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{task1_series.pdf}
+  \caption{Price $S_n$, log price $x_n$ and log returns $r_n$.}
+  \label{fig:series}
+\end{figure}
+
+The log returns look the most suitable for a stationary model. They stay around
+zero and the size of the swings looks about the same over the whole period. The
+price and the log price do not have a fixed level: they drift up and down for
+months at a time.
+
+Still, a plot cannot prove stationarity. Stationarity is about the distribution of
+the whole process, and we only have one finite path of it. A slow change in the mean
+or the variance can be hidden in the noise, so a series can look stationary even
+if it is not.
+
+\subsection{Mean, variance and normal fit}
+\[
+  \bhat = \frac1N\sum_{n=1}^N r_n,\qquad
+  \qhat = \frac1{N-1}\sum_{n=1}^N (r_n-\bhat)^2,\qquad
+  \shat=\sqrt{\qhat}.
+\]
+
+\begin{table}[H]
+  \centering
+  \begin{tabular}{lc}
+    \toprule
+    Quantity & Value \\
+    \midrule
+    $\bhat$ & $-6.20\cdot 10^{-5}$ \\
+    $\qhat$ & $1.99\cdot 10^{-5}$ \\
+    $\shat$ & $4.46\cdot 10^{-3}$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{Sample estimates from the log returns.}
+  \label{tab:est}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{task1_hist.pdf}
+  \caption{Density histogram of $r_n$ with the fitted $N(\bhat,\qhat)$ density.}
+  \label{fig:hist}
+\end{figure}
+
+The average return is almost zero, and a typical daily move is about $0.45\%$.
+Compared to the normal curve, the histogram has a higher and narrower peak:
+$46\%$ of the returns are within $0.5\,\shat$ of the mean, while a normal variable
+would give $38\%$. The tails are heavier: $1.3\%$ of the returns are more than
+$3\,\shat$ from the mean, while a normal variable would give $0.27\%$. So the
+normal density describes the middle roughly, but it underestimates large moves.
+
+\subsection{Sample autocorrelation}
+For $u_1,\dots,u_N$ the sample ACF is
+\[
+  \widehat\rho_u(k)=\frac{\sum_{j=1}^{N-k}(u_{j+k}-\bar u)(u_j-\bar u)}
+                         {\sum_{j=1}^{N}(u_j-\bar u)^2},\qquad k=0,\dots,20.
+\]
+As a check, our code gives $\widehat\rho_u(0)=1$ (up to rounding error).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth]{task1_acf.pdf}
+  \caption{Sample ACF (lags 1--20) of $r_n$ (top) and $(r_n-\bhat)^2$ (bottom).
+           Dashed lines: $\pm 1.96/\sqrt N$.}
+  \label{fig:acf}
+\end{figure}
+
+The ACF of the returns is small: all values are below $0.07$, and only 2 of the
+20 lags are slightly outside the dashed lines (about 1 in 20 is expected by chance).
+The ACF of the squared returns is different. Almost all lags are positive and
+outside the lines, with values around $0.1$ to $0.14$ for the first lags.
+
+So small correlations do \emph{not} mean that the returns are independent.
+Correlation only measures linear dependence. The squared returns are correlated,
+which means that big moves tend to follow big moves (and small moves follow small
+moves). The size of the next return therefore depends on the past, so the returns
+are uncorrelated but not independent.
+
+\section{A Gaussian model for log prices}
+In this task we use a simple model for the log price, a Gaussian random walk:
+\[
+  X_0 = x_0, \qquad X_n = X_{n-1} + \bhat + \sqrt{\qhat}\,\xi_n,
+  \qquad \xi_n \overset{\text{iid}}{\sim} N(0,1).
+\]
+Every day, the log price takes a random step. The step is $\bhat$ plus a normal
+random number with variance $\qhat$, independent of all the other steps. We use
+the $\bhat$ and $\qhat$ from Task~1. We want to see if fake data from this model
+looks like the real data.
+
+\subsection{Simulated paths}
+With seed 2026 we simulated 5 paths with $N=1497$ steps each, all starting at the
+real $x_0$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{task2_paths.pdf}
+  \caption{Five simulated log-price paths and the real log price (black).}
+  \label{fig:paths}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{task2_returns.pdf}
+  \caption{Real returns (top) and returns of the first simulated path (bottom).}
+  \label{fig:simret}
+\end{figure}
+
+The real log price looks like it could be one of the simulated paths. The paths
+spread out over time: after 1497 days they end between $-0.10$ and $0.30$, while
+the real path ends at $0.03$. The returns look different, though. The simulated
+returns have the same spread all the time, while the real returns have calm periods
+and periods with bigger swings.
+
+\subsection{ACF of real and simulated returns}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth]{task2_acf.pdf}
+  \caption{Sample ACF for the real data (top) and the first simulated path
+           (bottom), for the returns (left) and the squared centered returns
+           (right). Dashed lines: $\pm 1.96/\sqrt N$.}
+  \label{fig:acf2}
+\end{figure}
+
+For the returns, both the real and the simulated ACF are small. For the squared
+centered returns, the real ACF has 19 of 20 lags outside the dashed lines, but the
+simulated one has none. So the model does not have the dependence in the squared
+returns that the real data has.
+
+The model has independent and stationary returns because each return is
+$\bhat+\sqrt{\qhat}\,\xi_n$, where the $\xi_n$ are independent and have the same
+distribution. The log price is a sum of these steps:
+\[
+  X_n = x_0 + n\bhat + \sqrt{\qhat}\,(\xi_1+\dots+\xi_n),
+\]
+so its mean is $x_0+n\bhat$ and its variance is $n\qhat$. Both depend on $n$, and
+the variance grows with time. The distribution of $X_n$ changes over time, so the
+log price is not stationary. This is also what we see in Figure~\ref{fig:paths},
+where the paths spread out.
+
+\subsection{Tail fractions}
+Table~\ref{tab:tails} shows the fraction of returns with $|r_n-\bhat|>3\shat$.
+A normal variable does this with probability about $0.0027$.
+
+\begin{table}[H]
+  \centering
+  \begin{tabular}{lc}
+    \toprule
+    & Fraction \\
+    \midrule
+    Real data & $0.0127$ \\
+    Simulated paths 1--5 & $0.0040,\ 0.0013,\ 0.0033,\ 0.0020,\ 0.0020$ \\
+    Simulated, all 5 paths together & $0.0025$ \\
+    Normal & $0.0027$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{Fraction of returns more than $3\shat$ from $\bhat$.}
+  \label{tab:tails}
+\end{table}
+
+The simulations are close to $0.0027$. A single path has only about 4 such days, so
+the numbers vary a lot, but all 5 paths together give $0.0025$. The real data has
+$0.0127$, which is about 5 times more.
+
+So the benchmark describes neither the tails nor the dependence. The real returns
+have heavier tails than the normal distribution, and big moves tend to follow big
+moves. The Gaussian random walk has independent normal steps, so it has neither.
+
+\section{Recovering a noisy log price}
+% Task 3 goes here
+
+\appendix
+\section{Code}
+
+\subsection{Task 1}
+\begin{lstlisting}
+# Task 1 code goes here
+\end{lstlisting}
+
+\subsection{Task 2}
+\begin{lstlisting}
+# Task 2 code goes here
+\end{lstlisting}
+
+\subsection{Task 3}
+\begin{lstlisting}
+# Task 3 code goes here
+\end{lstlisting}
+
+\end{document}
