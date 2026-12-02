@@ -1,0 +1,12 @@
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Editor / Python temp files
+tempCodeRunnerFile.py
+__pycache__/
+.DS_Store
